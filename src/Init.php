@@ -23,10 +23,9 @@ class Init {
 		add_action( 'admin_enqueue_scripts', array( \TweaksForWoo\Admin\SettingsView::class, 'enqueue_assets' ) );
 		add_action( 'wp_ajax_tweaks_for_woo_save', array( \TweaksForWoo\Admin\SettingsView::class, 'handle_ajax_save' ) );
 
-		// Warn when the optional tax service dependency is missing.
-		if ( ! \TweaksForWoo\TaxRates\TaxService::is_available() ) {
-			add_action( 'admin_notices', array( \TweaksForWoo\TaxRates\TaxService::class, 'dependency_notice' ) );
-		}
+		// Warn when the optional tax service dependency is missing. The notice checks
+		// availability itself, which is only known once WooCommerce has initialized.
+		add_action( 'admin_notices', array( \TweaksForWoo\TaxRates\TaxService::class, 'dependency_notice' ) );
 
 		// Conditionally load the individual tweaks based on settings and dependencies.
 		self::maybe_load_tweaks();
@@ -85,13 +84,22 @@ class Init {
 			add_action( 'woocommerce_new_order', array( __CLASS__, 'force_billing_address' ) );
 		}
 
-		// Tax rate filling needs the WooCommerce Tax service; do not register anything without it.
-		if ( \TweaksForWoo\Admin\SettingsData::is_force_rate_fill_enabled() && \TweaksForWoo\TaxRates\TaxService::is_available() ) {
-			\TweaksForWoo\TaxRates\TaxRateFiller::register();
-		}
+		// Tax rate filling needs the WooCommerce Tax service. Its classes are only
+		// loaded on `before_woocommerce_init`, which WooCommerce fires from `init`,
+		// so availability cannot be checked here.
+		add_action( 'woocommerce_init', array( __CLASS__, 'maybe_register_tax_rate_filler' ) );
 
 		if ( \TweaksForWoo\Admin\SettingsData::is_agent_orders_blocked() ) {
 			\TweaksForWoo\Api\AgentOrderListingGuard::register();
+		}
+	}
+
+	/**
+	 * Register the tax rate filler once the WooCommerce Tax service has loaded.
+	 */
+	public static function maybe_register_tax_rate_filler(): void {
+		if ( \TweaksForWoo\Admin\SettingsData::is_force_rate_fill_enabled() && \TweaksForWoo\TaxRates\TaxService::is_available() ) {
+			\TweaksForWoo\TaxRates\TaxRateFiller::register();
 		}
 	}
 
